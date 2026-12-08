@@ -1,0 +1,8 @@
+$kind: http-request
+url: '{{localHost}}/api/documents'
+method: GET
+order: 3000
+auth:
+  type: bearer
+  credentials:
+    token: '{{access_token}}'

@@ -1,0 +1,12 @@
+name: Local
+values:
+  - key: BaseUrl
+    value: ''
+  - key: user
+    value: ''
+  - key: password
+    value: ''
+  - key: token
+    value: ''
+  - key: bookingId
+    value: ''

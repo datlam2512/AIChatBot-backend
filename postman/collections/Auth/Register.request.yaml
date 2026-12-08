@@ -1,0 +1,59 @@
+$kind: http-request
+description: ""
+url: "{{localHost}}/auth/register"
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"email\": \"{{register_email}}\",\r
+
+    \  \"password\": \"TestPassword123!\"\r
+
+    }"
+auth:
+  type: basic
+  credentials:
+    username: huy@gmail.com
+    password: Huy123456
+order: 1000
+scripts:
+  - type: afterResponse
+    code: |
+      
+      // TC01: Kiểm tra HTTP status
+      pm.test("Register successful", function () {
+          pm.expect(pm.response.code).to.be.oneOf([200, 201]);
+      });
+
+      // TC02: Kiểm tra response có JSON hợp lệ
+      pm.test("Response is valid JSON", function () {
+          pm.response.to.be.json;
+      });
+
+      // TC03: Không được trả mật khẩu về Client
+      pm.test("Password is not exposed", function () {
+          const response = pm.response.json();
+
+          pm.expect(response).not.to.have.property("password");
+          pm.expect(response).not.to.have.property("hashed_password");
+      });
+
+      // TC04: Thời gian phản hồi
+      pm.test("Response time under 3000ms", function () {
+          pm.expect(pm.response.responseTime).to.be.below(3000);
+      });
+    language: text/javascript
+  - type: beforeRequest
+    code: "\r
+
+      const email = `qa_${Date.now()}@example.com`;\r
+
+      \r
+
+      pm.environment.set(\"register_email\", email);\r
+
+      \r
+
+      console.log(\"Register test email:\", email);\r\n"
+    language: text/javascript

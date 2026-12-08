@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{BaseUrl}}/auth"
+method: POST
+body:
+  type: json
+  content: '{ "username": "{{user}}", "password": "{{password}}" }'
+scripts:
+  - type: afterResponse
+    code: "pm.test(\"Login thành công\", () => pm.response.to.have.status(200));\r
+
+      pm.environment.set(\"token\", pm.response.json().token);"
+    language: text/javascript
+order: 2000
