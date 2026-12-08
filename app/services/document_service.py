@@ -7,6 +7,7 @@ from app.models import Document, DocumentChunk
 from app.utils.smart_chunking import smart_chunk_text
 from app.services.embedding_service import generate_embeddings
 from sqlalchemy import select, func
+from sqlalchemy.exc import IntegrityError
 
 class DuplicateDocumentError(Exception):
     pass
@@ -20,9 +21,10 @@ def save_document(
     filename = filename.strip()
 
     # Kiểm tra file đã tồn tại chưa
+    # So khớp giống unique index: không phân biệt hoa thường, bỏ khoảng trắng
     existing = db.scalar(
         select(Document).where(
-            Document.filename == filename,
+            func.lower(func.trim(Document.filename)) == filename.lower(),
             Document.user_id == user_id,
         )
     )
@@ -72,6 +74,13 @@ def save_document(
             db.add(document_chunk)
 
         db.commit()
+
+    except IntegrityError as exc:
+        db.rollback()
+        # Hai request upload cùng file gần như cùng lúc
+        raise DuplicateDocumentError(
+            f"File '{filename}' đã tồn tại"
+        ) from exc
 
     except Exception:
         db.rollback()
