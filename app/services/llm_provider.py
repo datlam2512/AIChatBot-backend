@@ -72,7 +72,13 @@ def _chat_model(key: str, max_tokens: int):
     if LLM_PROVIDER == "cloudflare":
         from langchain_openai import ChatOpenAI
 
+        # Gemma 4 "thinks" before answering: 5x the output tokens and
+        # slower replies for no visible gain in chat. LLM_THINKING=true
+        # turns it back on. Models without thinking ignore the flag.
+        thinking = os.getenv("LLM_THINKING", "false").strip().lower() == "true"
+
         return ChatOpenAI(
+            extra_body={"chat_template_kwargs": {"enable_thinking": thinking}},
             model=model,
             base_url=cloudflare_base_url(),
             api_key=os.environ["CF_API_TOKEN"].strip(),
