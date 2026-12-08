@@ -38,7 +38,9 @@ def search_relevant_chunks(
             Document.id == DocumentChunk.document_id,
         )
         .where(
-            Document.user_id == user_id
+            Document.user_id == user_id,
+            # Chunk chưa tạo lại embedding thì bỏ qua
+            DocumentChunk.embedding.is_not(None),
         )
         .order_by(distance)
         .limit(top_k)

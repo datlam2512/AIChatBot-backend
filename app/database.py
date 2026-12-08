@@ -10,6 +10,10 @@ engine = create_engine(
         "connect_timeout": 5
     },
     pool_pre_ping=True,
+    # Supabase free giới hạn số kết nối:
+    # tối đa 5 ở đây + 5 của LangGraph pool trong main.py
+    pool_size=3,
+    max_overflow=2,
 )
 
 SessionLocal = sessionmaker(

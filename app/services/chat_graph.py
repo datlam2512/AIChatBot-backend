@@ -2,7 +2,7 @@
 from typing import Literal, TypedDict
 
 from pydantic import BaseModel
-from langchain_ollama import ChatOllama
+from app.services.llm_provider import get_chat_llm, get_router_llm
 from langgraph.graph import StateGraph, START, END
 from app.services.question_rewrite_service import rewrite_question
 from app.database import SessionLocal
@@ -28,14 +28,10 @@ class RouteDecision(BaseModel):
     mode: Literal["general", "documents"]
 
 
-# 3. LangChain kết nối với Qwen
-llm = ChatOllama(
-    model="qwen3:4b",
-    base_url="http://127.0.0.1:11434",
-    temperature=0,
-)
+# 3. LangChain kết nối với model (xem llm_provider.py)
+llm = get_chat_llm()
 
-router_llm = llm.with_structured_output(
+router_llm = get_router_llm().with_structured_output(
     RouteDecision,
     method="json_schema",
 )

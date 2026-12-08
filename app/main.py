@@ -157,9 +157,15 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
+    # CORS_ORIGINS: danh sách domain frontend, ngăn cách bằng dấu phẩy
     allow_origins=[
-        "http://localhost:3000",
-        "https://ai-chat-bot-frontend-mu.vercel.app",
+        origin.strip().rstrip("/")
+        for origin in os.getenv(
+            "CORS_ORIGINS",
+            "http://localhost:3000,"
+            "https://ai-chat-bot-frontend-mu.vercel.app",
+        ).split(",")
+        if origin.strip()
     ],
     allow_credentials=True,
     allow_methods=["*"],

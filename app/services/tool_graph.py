@@ -1,6 +1,5 @@
 
-import os
-from langchain_ollama import ChatOllama
+from app.services.llm_provider import get_chat_llm
 from langchain_core.messages import SystemMessage
 from langgraph.graph import (
     StateGraph,
@@ -31,18 +30,11 @@ tools = [
 ]
 
 
-# 2. Khởi tạo Qwen3
-llm = ChatOllama(
-    model="qwen3:4b",
-    base_url=os.getenv(
-        "OLLAMA_BASE_URL",
-        "http://127.0.0.1:11434"
-    ),
-    temperature=0,
-)
+# 2. Khởi tạo model trả lời (xem llm_provider.py)
+llm = get_chat_llm()
 
 
-# 3. Giới thiệu tools cho Qwen3
+# 3. Giới thiệu tools cho model
 llm_with_tools = llm.bind_tools(tools)
 
 

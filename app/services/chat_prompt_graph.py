@@ -5,7 +5,7 @@ from typing import Literal, TypedDict
 from sqlalchemy import select
 from pydantic import BaseModel, Field
 
-from langchain_ollama import ChatOllama
+from app.services.llm_provider import get_router_llm
 from langgraph.graph import StateGraph, START, END
 
 from app.database import SessionLocal
@@ -38,14 +38,8 @@ class RouteResult(BaseModel):
     )
 
 
-# 3. Kết nối Qwen bằng LangChain
-llm = ChatOllama(
-    model="qwen3:4b",
-    base_url="http://127.0.0.1:11434",
-    temperature=0,
-)
-
-router_llm = llm.with_structured_output(
+# 3. Kết nối model Router (xem llm_provider.py)
+router_llm = get_router_llm().with_structured_output(
     RouteResult,
     method="json_schema",
 )

@@ -1,6 +1,6 @@
 
 from pydantic import BaseModel, Field
-from langchain_ollama import ChatOllama
+from app.services.llm_provider import get_router_llm
 
 
 class RewrittenQuestion(BaseModel):
@@ -9,13 +9,7 @@ class RewrittenQuestion(BaseModel):
     )
 
 
-llm = ChatOllama(
-    model="qwen3:4b",
-    base_url="http://127.0.0.1:11434",
-    temperature=0,
-)
-
-rewrite_llm = llm.with_structured_output(
+rewrite_llm = get_router_llm().with_structured_output(
     RewrittenQuestion,
     method="json_schema",
 )

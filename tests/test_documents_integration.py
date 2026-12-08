@@ -34,10 +34,10 @@ def make_test_pdf() -> bytes:
     return buffer.getvalue()
 
 
-# 2. Giả lập EmbeddingGemma
+# 2. Giả lập bge-m3 (1024 chiều)
 def fake_embeddings(texts: list[str]):
     return [
-        [1.0] + [0.0] * 767
+        [1.0] + [0.0] * 1023
         for _ in texts
     ]
 
