@@ -9,8 +9,9 @@ from dotenv import load_dotenv
 # Load .env trước khi import LangGraph
 load_dotenv()
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from sqlalchemy.engine import make_url
 
@@ -20,6 +21,12 @@ from psycopg_pool import ConnectionPool
 from langgraph.checkpoint.postgres import PostgresSaver
 
 from app.services.tool_graph import builder
+from app.services.rate_limiter import (
+    LIMITS,
+    RATE_LIMIT_ENABLED,
+    client_ip,
+    limiter,
+)
 
 from app.routes import (
     chat,
@@ -152,7 +159,38 @@ app = FastAPI(
 
 
 # ======================================
-# 8. CORS
+# 8. RATE LIMIT TOÀN CỤC (theo IP)
+# ======================================
+# Khai báo trước CORS để CORS là lớp ngoài cùng:
+# response 429 vẫn có header CORS, frontend đọc được lỗi.
+
+@app.middleware("http")
+async def global_rate_limit(request: Request, call_next):
+    # Bỏ qua preflight CORS và health check
+    if (
+        RATE_LIMIT_ENABLED
+        and request.method != "OPTIONS"
+        and request.url.path != "/"
+    ):
+        retry_after = limiter.hit(
+            f"global:{client_ip(request)}",
+            LIMITS["global"],
+        )
+
+        if retry_after is not None:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": "Too many requests, please try again later"
+                },
+                headers={"Retry-After": str(retry_after)},
+            )
+
+    return await call_next(request)
+
+
+# ======================================
+# 9. CORS
 # ======================================
 
 app.add_middleware(
@@ -174,7 +212,7 @@ app.add_middleware(
 
 
 # ======================================
-# 9. API ROUTERS
+# 10. API ROUTERS
 # ======================================
 
 app.include_router(chat.router)
@@ -184,7 +222,7 @@ app.include_router(documents.router)
 app.include_router(auth.router)
 
 # ======================================
-# 10. HEALTH CHECK
+# 11. HEALTH CHECK
 # ======================================
 
 @app.get("/")

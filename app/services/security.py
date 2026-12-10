@@ -39,12 +39,14 @@ def verify_password(
 
 
 def create_access_token(user_id: int) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(
         minutes=ACCESS_TOKEN_EXPIRE_MINUTES
     )
 
     payload = {
         "sub": str(user_id),
+        "iat": now,
         "exp": expire,
     }
 
@@ -53,3 +55,10 @@ def create_access_token(user_id: int) -> str:
         SECRET_KEY,
         algorithm=ALGORITHM,
     )
+
+
+def as_utc(value: datetime) -> datetime:
+    """Gắn UTC cho datetime naive (một số driver bỏ mất timezone)."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value

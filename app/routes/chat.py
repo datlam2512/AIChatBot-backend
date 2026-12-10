@@ -17,6 +17,7 @@ from app.services.agent_stream_service import (
     resume_approval_and_save,
 )
 from app.routes.auth import get_current_user
+from app.services.rate_limiter import limit_by_user
 
 from app.services.conversation_access import (
     get_owned_conversation,
@@ -59,7 +60,10 @@ def get_approval_payload(
 
 
 
-@router.post("/chat")
+@router.post(
+    "/chat",
+    dependencies=[Depends(limit_by_user("chat"))],
+)
 def chat(
     request: ChatRequest,
     http_request: Request,
@@ -205,8 +209,6 @@ def chat(
 
 
 @router.get("/chat/{conversation_id}/pending-approval")
-
-@router.get("/chat/{conversation_id}/pending-approval")
 def get_pending_approval(
     conversation_id: int,
     http_request: Request,
@@ -238,9 +240,10 @@ def get_pending_approval(
 
 
 
-@router.post("/chat/{conversation_id}/approval")
-
-@router.post("/chat/{conversation_id}/approval")
+@router.post(
+    "/chat/{conversation_id}/approval",
+    dependencies=[Depends(limit_by_user("chat_approval"))],
+)
 def respond_to_approval(
     conversation_id: int,
     decision: ApprovalDecision,

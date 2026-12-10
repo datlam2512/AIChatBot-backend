@@ -1,11 +1,12 @@
 import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends,HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Conversation, User,Message
 from app.routes.auth import get_current_user
+from app.services.rate_limiter import limit_by_user
 from sqlalchemy import delete
 from app.services.conversation_access import (
     get_owned_conversation,
@@ -17,7 +18,7 @@ router = APIRouter(
 
 
 class ConversationCreate(BaseModel):
-    title: str
+    title: str = Field(min_length=1, max_length=255)
 
 
 # ======================================
@@ -44,7 +45,11 @@ def get_conversations(
 # CREATE CONVERSATION
 # ======================================
 
-@router.post("/conversations", status_code=201)
+@router.post(
+    "/conversations",
+    status_code=201,
+    dependencies=[Depends(limit_by_user("write"))],
+)
 def create_conversation(
     data: ConversationCreate,
     db: Session = Depends(get_db),
@@ -69,7 +74,8 @@ logger = logging.getLogger(__name__)
 
 
 @router.delete(
-    "/conversations/{conversation_id}"
+    "/conversations/{conversation_id}",
+    dependencies=[Depends(limit_by_user("write"))],
 )
 def delete_conversation(
     conversation_id: int,

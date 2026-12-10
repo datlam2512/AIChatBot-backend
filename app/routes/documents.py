@@ -13,6 +13,7 @@ from sqlalchemy import select, func
 from app.models import Document, DocumentChunk,User
 from app.services.document_service import DuplicateDocumentError
 from app.routes.auth import get_current_user
+from app.services.rate_limiter import limit_by_user
 from app.services.document_access import get_owned_document
 router = APIRouter(
     prefix = "/api/documents",
@@ -92,7 +93,10 @@ def get_document(
     }
 
 
-@router.post("/upload")
+@router.post(
+    "/upload",
+    dependencies=[Depends(limit_by_user("document_upload"))],
+)
 def upload_pdf(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -173,7 +177,10 @@ def upload_pdf(
     }
 
     
-@router.post("/{document_id}/reindex")
+@router.post(
+    "/{document_id}/reindex",
+    dependencies=[Depends(limit_by_user("document_upload"))],
+)
 def reindex_pdf(
     document_id: int,
     file: UploadFile = File(...),
@@ -262,7 +269,10 @@ def reindex_pdf(
         **result,
     }
 
-@router.delete("/{document_id}")
+@router.delete(
+    "/{document_id}",
+    dependencies=[Depends(limit_by_user("write"))],
+)
 def delete_document(
     document_id: int,
     db: Session = Depends(get_db),

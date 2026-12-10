@@ -8,8 +8,24 @@ from jwt.exceptions import InvalidTokenError
 from app.services.security import SECRET_KEY, ALGORITHM
 from app.database import get_db
 from app.models import User
-from app.schemas.auth import RegisterRequest, TokenResponse, UserResponse,LoginRequest
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    MessageResponse,
+    RegisterRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+    UserResponse,
+)
+from app.services.email_service import EmailSendError, send_email
+from app.services.rate_limiter import enforce, limit_by_ip
+from app.services.password_reset_service import (
+    build_reset_email,
+    create_reset_token,
+    reset_password as reset_password_with_token,
+)
 from app.services.security import (
+    as_utc,
     create_access_token,
     hash_password,
     verify_password,
@@ -61,6 +77,16 @@ def get_current_user(
     if user is None:
         raise credentials_exception
 
+    # Token phát hành trước lần đổi mật khẩu gần nhất không còn hợp lệ
+    if user.password_changed_at is not None:
+        issued_at = payload.get("iat")
+        changed_at = int(
+            as_utc(user.password_changed_at).timestamp()
+        )
+
+        if not isinstance(issued_at, int) or issued_at < changed_at:
+            raise credentials_exception
+
     return user
 
 
@@ -80,6 +106,7 @@ router = APIRouter(
     "/register",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_by_ip("register"))],
 )
 def register(
     request: RegisterRequest,
@@ -134,12 +161,16 @@ def register(
 @router.post(
     "/login",
     response_model=TokenResponse,
+    dependencies=[Depends(limit_by_ip("login"))],
 )
 def login(
     request: LoginRequest,
     db: Session = Depends(get_db),
 ):
     email = str(request.email).strip().lower()
+
+    # Chống dò mật khẩu một tài khoản từ nhiều IP
+    enforce("login_email", email)
 
     user = db.scalar(
         select(User).where(User.email == email)
@@ -161,3 +192,74 @@ def login(
         "access_token": token,
         "token_type": "bearer",
     }
+
+
+# =====================================
+# FORGOT PASSWORD
+# =====================================
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(limit_by_ip("forgot_password"))],
+)
+def forgot_password(
+    request: ForgotPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    email = str(request.email).strip().lower()
+
+    # Chống spam hộp thư của một người và dò email hàng loạt
+    enforce("forgot_password_email", email)
+
+    user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Email is not registered",
+        )
+
+    token = create_reset_token(db, user)
+    subject, body = build_reset_email(token)
+
+    # Gửi ngay trong request để báo lỗi cho người dùng nếu gửi thất bại
+    try:
+        send_email(user.email, subject, body)
+    except EmailSendError:
+        raise HTTPException(
+            status_code=503,
+            detail="Could not send reset email, please try again later",
+        )
+
+    return {"message": "Password reset link has been sent to your email"}
+
+
+# =====================================
+# RESET PASSWORD
+# =====================================
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    dependencies=[Depends(limit_by_ip("reset_password"))],
+)
+def reset_password(
+    request: ResetPasswordRequest,
+    db: Session = Depends(get_db),
+):
+    success = reset_password_with_token(
+        db,
+        request.token,
+        request.new_password,
+    )
+
+    if not success:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or expired reset token",
+        )
+
+    return {"message": "Password has been reset successfully"}
