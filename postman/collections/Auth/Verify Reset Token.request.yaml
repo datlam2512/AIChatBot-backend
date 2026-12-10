@@ -1,0 +1,20 @@
+$kind: http-request
+description: "Frontend gọi khi vừa mở trang reset password để biết link còn hiệu lực không"
+url: "{{localHost}}/auth/reset-password/verify"
+method: POST
+body:
+  type: json
+  content: |-
+    {
+      "token": "{{reset_token}}"
+    }
+order: 4500
+scripts:
+  - type: afterResponse
+    code: |
+      // 200: link còn dùng được, 400: hết hạn / đã dùng / không tồn tại
+      pm.test("Reset link is valid", function () {
+          pm.expect(pm.response.code).to.equal(200);
+          pm.expect(pm.response.json().valid).to.equal(true);
+      });
+    language: text/javascript

@@ -16,12 +16,15 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     TokenResponse,
     UserResponse,
+    VerifyResetTokenRequest,
+    VerifyResetTokenResponse,
 )
 from app.services.email_service import EmailSendError, send_email
 from app.services.rate_limiter import enforce, limit_by_ip
 from app.services.password_reset_service import (
     build_reset_email,
     create_reset_token,
+    get_token_expiry,
     reset_password as reset_password_with_token,
 )
 from app.services.security import (
@@ -238,6 +241,36 @@ def forgot_password(
 
 
 # =====================================
+# VERIFY RESET LINK
+# =====================================
+# Frontend gọi khi vừa mở trang reset: link hết hạn thì báo ngay,
+# người dùng không phải nhập mật khẩu mới rồi mới biết.
+# Dùng POST để token không nằm trong URL (tránh bị ghi vào access log).
+
+INVALID_RESET_TOKEN = "Invalid or expired reset token"
+
+
+@router.post(
+    "/reset-password/verify",
+    response_model=VerifyResetTokenResponse,
+    dependencies=[Depends(limit_by_ip("reset_password_verify"))],
+)
+def verify_reset_token(
+    request: VerifyResetTokenRequest,
+    db: Session = Depends(get_db),
+):
+    expires_at = get_token_expiry(db, request.token)
+
+    if expires_at is None:
+        raise HTTPException(
+            status_code=400,
+            detail=INVALID_RESET_TOKEN,
+        )
+
+    return {"valid": True, "expires_at": expires_at}
+
+
+# =====================================
 # RESET PASSWORD
 # =====================================
 
@@ -259,7 +292,7 @@ def reset_password(
     if not success:
         raise HTTPException(
             status_code=400,
-            detail="Invalid or expired reset token",
+            detail=INVALID_RESET_TOKEN,
         )
 
     return {"message": "Password has been reset successfully"}

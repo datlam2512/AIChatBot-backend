@@ -265,3 +265,95 @@ def test_forgot_password_rate_limited_per_email(setup):
 
     assert blocked.status_code == 429
     assert len(sent_emails) == 3
+
+
+def verify(client, token):
+    return client.post(
+        "/auth/reset-password/verify", json={"token": token}
+    )
+
+
+def test_verify_valid_token(setup):
+    client, _, sent_emails = setup
+
+    client.post("/auth/forgot-password", json={"email": EMAIL})
+    token = extract_token(sent_emails[0]["body"])
+
+    response = verify(client, token)
+
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    assert "expires_at" in response.json()
+
+    # Kiểm tra không làm token bị dùng: vẫn reset được
+    reset = client.post(
+        "/auth/reset-password",
+        json={"token": token, "new_password": NEW_PASSWORD},
+    )
+    assert reset.status_code == 200
+
+
+def test_verify_rejects_expired_used_and_unknown_tokens(setup):
+    client, TestSession, sent_emails = setup
+
+    assert verify(client, "not-a-real-token").status_code == 400
+
+    client.post("/auth/forgot-password", json={"email": EMAIL})
+    token = extract_token(sent_emails[0]["body"])
+
+    with TestSession() as db:
+        stored = db.scalar(select(PasswordResetToken))
+        stored.expires_at = datetime.now(timezone.utc) - timedelta(days=7)
+        db.commit()
+
+    # Link bấm sau 1 tuần
+    expired = verify(client, token)
+    assert expired.status_code == 400
+    assert expired.json()["detail"] == "Invalid or expired reset token"
+
+    client.post("/auth/forgot-password", json={"email": EMAIL})
+    new_token = extract_token(sent_emails[1]["body"])
+    client.post(
+        "/auth/reset-password",
+        json={"token": new_token, "new_password": NEW_PASSWORD},
+    )
+
+    # Link đã dùng
+    assert verify(client, new_token).status_code == 400
+
+
+def test_stale_tokens_are_deleted(setup):
+    client, TestSession, sent_emails = setup
+
+    client.post("/auth/forgot-password", json={"email": EMAIL})
+
+    with TestSession() as db:
+        stored = db.scalar(select(PasswordResetToken))
+        stored.expires_at = datetime.now(timezone.utc) - timedelta(days=2)
+        db.commit()
+        stale_hash = stored.token_hash
+
+    # Tạo token mới sẽ dọn token đã hết hạn quá 1 ngày
+    client.post("/auth/forgot-password", json={"email": EMAIL})
+
+    with TestSession() as db:
+        hashes = db.scalars(select(PasswordResetToken.token_hash)).all()
+
+    assert stale_hash not in hashes
+    assert len(hashes) == 1
+
+
+def test_recently_expired_tokens_are_kept(setup):
+    client, TestSession, _ = setup
+
+    client.post("/auth/forgot-password", json={"email": EMAIL})
+
+    with TestSession() as db:
+        stored = db.scalar(select(PasswordResetToken))
+        stored.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        db.commit()
+
+    client.post("/auth/forgot-password", json={"email": EMAIL})
+
+    with TestSession() as db:
+        assert len(db.scalars(select(PasswordResetToken.id)).all()) == 2

@@ -51,6 +51,7 @@ LIMITS = {
     "register": Limit(5, HOUR),
     "forgot_password": Limit(10, HOUR),
     "reset_password": Limit(10, 15 * MINUTE),
+    "reset_password_verify": Limit(30, 15 * MINUTE),
 
     # Auth, theo email (chống dò mật khẩu / spam hộp thư một người)
     "login_email": Limit(10, 15 * MINUTE),

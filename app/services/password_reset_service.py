@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.models import PasswordResetToken, User
@@ -25,8 +25,35 @@ PASSWORD_RESET_URL = os.getenv(
 )
 
 
+# Token hết hạn quá khoảng này thì bị xoá khỏi database
+STALE_TOKEN_RETENTION = timedelta(days=1)
+
+
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _is_usable(
+    reset_token: PasswordResetToken | None,
+    now: datetime,
+) -> bool:
+    return (
+        reset_token is not None
+        and reset_token.used_at is None
+        and as_utc(reset_token.expires_at) > now
+    )
+
+
+def _delete_stale_tokens(db: Session, now: datetime) -> None:
+    """Xoá token đã hết hạn quá 1 ngày (của mọi user).
+
+    Token đã dùng cũng hết hạn sau tối đa 30 phút nên bị dọn theo.
+    """
+    db.execute(
+        delete(PasswordResetToken).where(
+            PasswordResetToken.expires_at < now - STALE_TOKEN_RETENTION
+        )
+    )
 
 
 def _invalidate_active_tokens(
@@ -51,6 +78,7 @@ def create_reset_token(db: Session, user: User) -> str:
     """
     now = datetime.now(timezone.utc)
 
+    _delete_stale_tokens(db, now)
     _invalidate_active_tokens(db, user.id, now)
 
     token = secrets.token_urlsafe(32)
@@ -85,6 +113,22 @@ def build_reset_email(token: str) -> tuple[str, str]:
     return subject, body
 
 
+def get_token_expiry(db: Session, token: str) -> datetime | None:
+    """Kiểm tra link reset (không đổi gì trong database).
+
+    Trả về thời điểm hết hạn nếu token còn dùng được, ngược lại None.
+    """
+    reset_token = db.scalar(
+        select(PasswordResetToken)
+        .where(PasswordResetToken.token_hash == _hash_token(token))
+    )
+
+    if not _is_usable(reset_token, datetime.now(timezone.utc)):
+        return None
+
+    return as_utc(reset_token.expires_at)
+
+
 def reset_password(
     db: Session,
     token: str,
@@ -100,11 +144,7 @@ def reset_password(
         .with_for_update()
     )
 
-    if (
-        reset_token is None
-        or reset_token.used_at is not None
-        or as_utc(reset_token.expires_at) <= now
-    ):
+    if not _is_usable(reset_token, now):
         db.rollback()
         return False
 
