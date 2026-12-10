@@ -55,85 +55,93 @@ def stream_agent_and_save(
 
     # 3. Chạy Agent với persistent checkpoint
     answer_parts = []
+    completed = False
 
-    for chunk, metadata in graph.stream(
-        {"messages": input_messages},
-        config=config,
-        stream_mode="messages",
-    ):
-        if graph.get_state(config).interrupts and not answer_parts:
-            text = "Mình cần bạn xác nhận thao tác ở bên dưới."
-            answer_parts.append(text)
-            yield text
-        # Chỉ lấy các token từ Assistant
-        if metadata.get("langgraph_node") != "assistant":
-            continue
+    try:
+        for chunk, metadata in graph.stream(
+            {"messages": input_messages},
+            config=config,
+            stream_mode="messages",
+        ):
+            if graph.get_state(config).interrupts and not answer_parts:
+                text = "Mình cần bạn xác nhận thao tác ở bên dưới."
+                answer_parts.append(text)
+                yield text
+            # Chỉ lấy các token từ Assistant
+            if metadata.get("langgraph_node") != "assistant":
+                continue
 
-        # Không hiển thị nội dung tool call
-        if getattr(chunk, "tool_call_chunks", None):
-            continue
+            # Không hiển thị nội dung tool call
+            if getattr(chunk, "tool_call_chunks", None):
+                continue
 
-        content = chunk.content
+            content = chunk.content
 
-        if isinstance(content, str):
-            text = content
+            if isinstance(content, str):
+                text = content
 
-        elif isinstance(content, list):
-            text = "".join(
-                block.get("text", "")
-                for block in content
-                if (isinstance(block, dict) and block.get("type") == "text")
-            )
+            elif isinstance(content, list):
+                text = "".join(
+                    block.get("text", "")
+                    for block in content
+                    if (isinstance(block, dict) and block.get("type") == "text")
+                )
 
-        else:
-            text = ""
+            else:
+                text = ""
 
-        if not text:
-            continue
-
-        answer_parts.append(text)
-        yield text
-
-    # Kiểm tra Agent có vừa tạo interrupt không
-    state = graph.get_state(config)
-
-    if state.interrupts:
-        payload = state.interrupts[0].value
-
-        if isinstance(payload, dict) and payload.get("action") == "delete_document":
-            document_id = payload["document_id"]
-            filename = payload["filename"]
-
-            text = (
-                f"\n\nBạn có chắc muốn xóa "
-                f"'{filename}' (ID {document_id})?\n\n"
-                f"Nhập 'Xác nhận xóa' "
-                f"hoặc 'Hủy'."
-            )
+            if not text:
+                continue
 
             answer_parts.append(text)
             yield text
 
-    # 4. Giữ hệ thống lưu lịch sử cho frontend
-    full_answer = "".join(answer_parts)
+        # Kiểm tra Agent có vừa tạo interrupt không
+        state = graph.get_state(config)
 
-    if full_answer:
-        with SessionLocal() as db:
-            save_message(
-                db=db,
-                conversation_id=conversation_id,
-                role="assistant",
-                content=full_answer,
-            )
+        if state.interrupts:
+            payload = state.interrupts[0].value
+
+            if isinstance(payload, dict) and payload.get("action") == "delete_document":
+                document_id = payload["document_id"]
+                filename = payload["filename"]
+
+                text = (
+                    f"\n\nBạn có chắc muốn xóa "
+                    f"'{filename}' (ID {document_id})?\n\n"
+                    f"Nhập 'Xác nhận xóa' "
+                    f"hoặc 'Hủy'."
+                )
+
+                answer_parts.append(text)
+                yield text
+
+        completed = True
+
+    finally:
+        # 4. Luôn lưu câu trả lời, kể cả khi client reload/ngắt kết nối giữa chừng
+        # (generator bị đóng -> finally vẫn chạy) hoặc khi Agent bị lỗi.
+        full_answer = "".join(answer_parts)
+
+        if full_answer.strip() and not completed:
+            full_answer += "\n\n(Câu trả lời bị gián đoạn)"
+
+        if full_answer.strip():
+            with SessionLocal() as db:
+                save_message(
+                    db=db,
+                    conversation_id=conversation_id,
+                    role="assistant",
+                    content=full_answer,
+                )
 
 
 def stream_simple_reply_and_save(
     text: str,
     conversation_id: int,
 ):
-    # Dùng cho những câu cần xác nhận rõ hơn
-    yield text
-
+    # Dùng cho những câu cần xác nhận rõ hơn.
+    # Lưu trước khi gửi để reload giữa chừng không làm mất tin nhắn.
     with SessionLocal() as db:
         save_message(
             db=db,
@@ -141,6 +149,8 @@ def stream_simple_reply_and_save(
             role="assistant",
             content=text,
         )
+
+    yield text
 
 
 def resume_approval_and_save(
@@ -200,10 +210,8 @@ def resume_approval_and_save(
         if not answer:
             answer = "Agent đã xử lý quyết định, nhưng chưa tạo được câu trả lời cuối."
 
-    # Giữ cùng giao thức text/plain với frontend
-    yield answer
-
-    # Tiếp tục lưu lịch sử cho Next.js
+    # Lưu lịch sử cho Next.js TRƯỚC khi gửi:
+    # nếu client reload/ngắt kết nối thì câu trả lời vẫn còn trong DB.
     with SessionLocal() as db:
         save_message(
             db=db,
@@ -211,3 +219,6 @@ def resume_approval_and_save(
             role="assistant",
             content=answer,
         )
+
+    # Giữ cùng giao thức text/plain với frontend
+    yield answer
