@@ -125,7 +125,7 @@ def test_forgot_password_reports_send_failure(setup, monkeypatch):
     client, _, _ = setup
 
     def failing_send(to, subject, body):
-        raise auth.EmailSendError("smtp down")
+        raise auth.EmailSendError("resend down")
 
     monkeypatch.setattr(auth, "send_email", failing_send)
 
