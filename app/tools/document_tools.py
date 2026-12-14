@@ -11,6 +11,19 @@ import operator
 from app.database import SessionLocal
 from app.models import Document, DocumentChunk
 from langgraph.prebuilt import ToolRuntime
+from langchain_core.messages import HumanMessage
+from app.services.approval_service import approval_text, detect_language
+
+
+def _last_user_text(runtime: ToolRuntime) -> str:
+    state = runtime.state or {}
+    messages = state.get("messages", []) if isinstance(state, dict) else []
+
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage) and isinstance(message.content, str):
+            return message.content
+
+    return ""
 
 def get_tool_user_id(runtime: ToolRuntime) -> int:
     user_id = runtime.config.get(
@@ -233,13 +246,16 @@ def request_delete_document(
 
         filename = document.filename
 
-    # 2. Yêu cầu xác nhận
+    # 2. Yêu cầu xác nhận, theo ngôn ngữ của câu user vừa gửi
+    lang = detect_language(_last_user_text(runtime))
+
     decision = interrupt({
         "action": "delete_document",
         "document_id": document_id,
         "filename": filename,
-        "question": (
-            f"Bạn có chắc muốn xóa '{filename}'?"
+        "lang": lang,
+        "question": approval_text(
+            "question", lang, filename=filename
         ),
     })
 

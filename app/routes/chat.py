@@ -9,7 +9,11 @@ from app.services.chat_prompt_graph import chat_prompt_graph
 from app.services.message_service import save_message
 from pydantic import BaseModel
 from langgraph.types import Command
-from app.services.approval_service import interpret_approval
+from app.services.approval_service import (
+    approval_text,
+    interpret_approval,
+    payload_language,
+)
 
 from app.services.agent_stream_service import (
     stream_agent_and_save,
@@ -114,6 +118,7 @@ def chat(
 
         document_id = int(pending["document_id"])
         filename = pending["filename"]
+        lang = payload_language(pending, user_text)
 
         decision = interpret_approval(
             message=user_text,
@@ -133,13 +138,11 @@ def chat(
         # hoặc chưa xác nhận đủ rõ
         if decision == "clarify":
 
-            answer = (
-                f"Bạn đang xác nhận xóa "
-                f"'{filename}' (ID {document_id}) "
-                f"đúng không?\n\n"
-                f"Nếu đồng ý, hãy nhập "
-                f"'Xác nhận xóa {document_id}'. "
-                f"Nếu không, hãy nhập 'Hủy'."
+            answer = approval_text(
+                "clarify",
+                lang,
+                filename=filename,
+                document_id=document_id,
             )
 
             return StreamingResponse(
@@ -161,6 +164,7 @@ def chat(
                 document_id=document_id,
                 filename=filename,
                 user_id=current_user.id,
+                lang=lang,
             ),
             media_type="text/plain; charset=utf-8",
         )
@@ -302,7 +306,10 @@ def respond_to_approval(
     if graph.get_state(config).interrupts:
         return {
             "status": "pending",
-            "message": "Agent đang chờ xác nhận tiếp.",
+            "message": approval_text(
+                "still_pending",
+                payload_language(payload),
+            ),
         }
 
     # 5. Lấy câu trả lời cuối

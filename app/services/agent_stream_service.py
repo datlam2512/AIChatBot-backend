@@ -5,6 +5,11 @@ from langchain_core.messages import (
 
 from app.database import SessionLocal
 from app.services.message_service import save_message
+from app.services.approval_service import (
+    approval_text,
+    detect_language,
+    payload_language,
+)
 from langgraph.types import Command
 
 
@@ -63,8 +68,14 @@ def stream_agent_and_save(
             config=config,
             stream_mode="messages",
         ):
-            if graph.get_state(config).interrupts and not answer_parts:
-                text = "Mình cần bạn xác nhận thao tác ở bên dưới."
+            pending = graph.get_state(config).interrupts
+            if pending and not answer_parts:
+                payload = pending[0].value
+                lang = payload_language(
+                    payload if isinstance(payload, dict) else {},
+                    user_text,
+                )
+                text = approval_text("pending_notice", lang)
                 answer_parts.append(text)
                 yield text
             # Chỉ lấy các token từ Assistant
@@ -106,11 +117,11 @@ def stream_agent_and_save(
                 document_id = payload["document_id"]
                 filename = payload["filename"]
 
-                text = (
-                    f"\n\nBạn có chắc muốn xóa "
-                    f"'{filename}' (ID {document_id})?\n\n"
-                    f"Nhập 'Xác nhận xóa' "
-                    f"hoặc 'Hủy'."
+                text = "\n\n" + approval_text(
+                    "confirm_prompt",
+                    payload_language(payload, user_text),
+                    filename=filename,
+                    document_id=document_id,
                 )
 
                 answer_parts.append(text)
@@ -124,7 +135,9 @@ def stream_agent_and_save(
         full_answer = "".join(answer_parts)
 
         if full_answer.strip() and not completed:
-            full_answer += "\n\n(Câu trả lời bị gián đoạn)"
+            full_answer += "\n\n" + approval_text(
+                "interrupted", detect_language(user_text)
+            )
 
         if full_answer.strip():
             with SessionLocal() as db:
@@ -160,6 +173,7 @@ def resume_approval_and_save(
     document_id: int,
     filename: str,
     user_id: int,
+    lang: str = "vi",
 ):
     if type(user_id) is not int or user_id <= 0:
         raise PermissionError("Invalid authenticated user")
@@ -188,9 +202,7 @@ def resume_approval_and_save(
     state = graph.get_state(config)
 
     if state.interrupts:
-        answer = (
-            "Agent đang chờ một xác nhận khác. Vui lòng kiểm tra yêu cầu tiếp theo."
-        )
+        answer = approval_text("another_pending", lang)
     else:
         answer = ""
 
@@ -208,7 +220,7 @@ def resume_approval_and_save(
                 answer = message.content.strip()
 
         if not answer:
-            answer = "Agent đã xử lý quyết định, nhưng chưa tạo được câu trả lời cuối."
+            answer = approval_text("no_answer", lang)
 
     # Lưu lịch sử cho Next.js TRƯỚC khi gửi:
     # nếu client reload/ngắt kết nối thì câu trả lời vẫn còn trong DB.
